@@ -41,9 +41,9 @@ class FruitManagement:
                 result = conn.execute(query)
 
                 if result.rowcount == 0:
-                    return "fruit_not_found."
+                    return "fruit_not_found"
 
-                return "fruit_deleted."
+                return "fruit_deleted"
 
         except Exception as e:
             return f"Database_error: {e}"

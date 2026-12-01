@@ -17,7 +17,8 @@ def login():
     if user is None:
         return jsonify(error= "Invalid username or password"), 401
 
-    access_token, refresh_token = jwt_manager.generate_tokens(user.id)
+    access_token, refresh_token = jwt_manager.generate_tokens(user.id, user.role)
+
     return jsonify(access_token= access_token, refresh_token= refresh_token)
 
 @users_veri.route("/me")

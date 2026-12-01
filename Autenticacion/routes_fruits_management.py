@@ -42,7 +42,7 @@ def get_one_specify_fruit(fruit_id):
             return jsonify(error= result), 500
 
 
-        return jsonify(result), 200
+        return jsonify(dict(result._mapping)), 200
 
     finally:
         db.close()
@@ -73,12 +73,20 @@ def delete_fruit(fruit_id):
 @role_required("Administrator")
 def modify_fruit(fruit_id):
 
+    body_request = request.json
+
     db = MakeConectionDb()
 
     try:
         mod_fruit = FruitManagement(db)
 
-        result = mod_fruit.modify_fruit(fruit_id)
+        result = mod_fruit.modify_fruit(
+            fruit_id,
+            body_request.get("fruit_name"),
+            body_request.get("price"),
+            body_request.get("delivery_date"),
+            body_request.get("stock")
+            )
 
         if result == "fruit_not_found":
             return jsonify(error= result), 404
@@ -102,12 +110,17 @@ def create_fruit():
 
         manage = FruitManagement(db)
 
-        result = manage.create_new_fruit(body_request)
+        result = manage.create_new_fruit(
+            body_request.get("fruit_name"),
+            body_request.get("price"),
+            body_request.get("delivery_date"),
+            body_request.get("stock")
+        )
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500
 
-        return jsonify(massage = result), 200 
+        return jsonify(massage = result), 201
 
     finally:
         db.close()

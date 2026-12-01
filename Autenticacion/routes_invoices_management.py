@@ -4,6 +4,7 @@ from connect_db import MakeConectionDb
 from permissions import role_required
 from fruit_management import FruitManagement
 from datetime import date
+from jwt_manager import jwt_manager
 
 invoices_routes = Blueprint("invoices", __name__)
 
@@ -16,7 +17,7 @@ def get_all_invoices():
     try:
         all_invoices = InvoicesManagement(db)
 
-        result = all_invoices.select_invoices
+        result = all_invoices.select_invoices()
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500
@@ -28,27 +29,48 @@ def get_all_invoices():
 
 @invoices_routes.route("/invoices/<int:invioces_id>", methods=["GET"])
 @role_required("Administrator", "User")
-def get_one_specify_invoices(invioces_id):
+def get_one_specify_invoices(invoices_id):
 
     db = MakeConectionDb()
 
     try:
-        specify_invoices = InvoicesManagement(db)
 
-        result = specify_invoices.select_invoices(invioces_id)
+        auth_header = request.headers.get("Authorization")
 
-        if result == "invoices_not_found":
-            return jsonify(error= result), 404
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return jsonify(error = "Invalid Authorization header"), 401
 
-        if isinstance(result, str) and result.startswith("Database_error:"):
-            return jsonify(error= result), 500
+        token = auth_header.split(" ", 1)[1]
 
-        return jsonify(result), 200
+        decoded = jwt_manager.decode_token(token, "access")
+
+        if decoded is None:
+            return jsonify(error = "Invalid or expire access token"), 401
+
+
+        user_id = decoded["id"]
+
+        invoices = InvoicesManagement.select_invoices(
+            invoices_id,
+            user_id
+        )
+
+        if invoices is None:
+            return jsonify(error= "Invoice not found"), 404
+
+        return jsonify(
+            id=invoices.id,
+            user_id=invoices.user_id,
+            fruit_id=invoices.fruit_id,
+            quantity=invoices.quantity,
+            price=float(invoices.price),
+            invoices_date=str(invoices.invoices_date)
+        ), 200
 
     finally:
         db.close()
 
-@invoices_routes.route("/invoices/<int:invioces_id>", methods=["DELETE"])
+@invoices_routes.route("/invoices/<int:invoices_id>", methods=["DELETE"])
 @role_required("Administrator")
 def delete_invoices(invoices_id):
 
@@ -76,12 +98,21 @@ def delete_invoices(invoices_id):
 @role_required("Administrator")
 def modify_invoices(invoices_id):
 
+    body_request = request.json
+
     db = MakeConectionDb()
 
     try:
         mod_invoices = InvoicesManagement(db)
 
-        result = mod_invoices.modify_invoice(invoices_id)
+        result = mod_invoices.modify_invoice(
+            invoices_id,
+            body_request.get("user_id"),
+            body_request.get("fruit_id"),
+            body_request.get("quantity"),
+            body_request.get("price"),
+            body_request.get("invoices_date"),
+            )
 
         if result == "invoices_not_found":
             return jsonify(error= result), 500
@@ -104,9 +135,15 @@ def create_invoices():
 
     try:
 
-        manage = InvoicesManagement()
+        manage = InvoicesManagement(db)
 
-        result = manage.create_new_invoice(body_request)
+        result = manage.create_new_invoice(
+            body_request.get("user_id"),
+            body_request.get("fruit_id"),
+            body_request.get("quantity"),
+            body_request.get("price"),
+            body_request.get("invoices_date"),
+            )
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500
@@ -124,30 +161,30 @@ def purchase():
 
     data = request.get_json() or {}
 
-    fruit_id = data.get("fruit_id")
-    quantity = data.get("quantity")
-
-    if fruit_id is None or quantity is None:
-        return jsonify({
-            "message":"Fruit ID and quantity are required"
-        }), 400 
-
-    if (
-        not isinstance(fruit_id, int) or isinstance(fruit_id, bool)
-        or not isinstance(quantity, int) or isinstance(quantity, bool)
-    ):
-        return jsonify({
-            "message":"Fruit ID and quantity must be integers"
-        }), 400
-
-    if fruit_id <= 0 or quantity <= 0:
-        return jsonify({
-            "message":"Invalid fruit ID or quantity"
-        }), 400
-
-    db = MakeConectionDb()
-
     try:
+
+        fruit_id = data.get("fruit_id")
+        quantity = data.get("quantity")
+
+        if fruit_id is None or quantity is None:
+            return jsonify({
+                "message":"Fruit ID and quantity are required"
+            }), 400 
+
+        if (
+            not isinstance(fruit_id, int) or isinstance(fruit_id, bool)
+            or not isinstance(quantity, int) or isinstance(quantity, bool)
+        ):
+            return jsonify({
+                "message":"Fruit ID and quantity must be integers"
+            }), 400
+
+        if fruit_id <= 0 or quantity <= 0:
+            return jsonify({
+                "message":"Invalid fruit ID or quantity"
+            }), 400
+
+        db = MakeConectionDb()
 
         fruit_manage = FruitManagement(db)
         invoices_manage = InvoicesManagement(db)
