@@ -9,15 +9,34 @@ from jwt_manager import jwt_manager
 invoices_routes = Blueprint("invoices", __name__)
 
 @invoices_routes.route("/invoices", methods=["GET"])
-@role_required("Administrator")
+@role_required("Administrator", "User")
 def get_all_invoices():
 
     db = MakeConectionDb()
 
     try:
-        all_invoices = InvoicesManagement(db)
+        auth_header = request.headers.get("Authorization")
 
-        result = all_invoices.select_invoices()
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return jsonify(error = "Invalid Authorization header"), 401
+
+        token = auth_header.split(" ", 1)[1]
+
+        decoded = jwt_manager.decode_token(token, "access")
+
+        if decoded is None:
+            return jsonify(error = "Invalid or expire access token"), 401
+
+
+        user_id = decoded["id"]
+        user_role = decoded["role"]
+
+        all_invoices = InvoicesManagement(db.engine)
+
+        if user_role == "Administrator":
+            result = all_invoices.select_all_invoices()
+        else:
+            result = all_invoices.select_all_invoices(user_id)
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500
@@ -27,7 +46,7 @@ def get_all_invoices():
     finally:
         db.close()
 
-@invoices_routes.route("/invoices/<int:invioces_id>", methods=["GET"])
+@invoices_routes.route("/invoices/<int:invoices_id>", methods=["GET"])
 @role_required("Administrator", "User")
 def get_one_specify_invoices(invoices_id):
 
@@ -50,7 +69,9 @@ def get_one_specify_invoices(invoices_id):
 
         user_id = decoded["id"]
 
-        invoices = InvoicesManagement.select_invoices(
+        management = InvoicesManagement(db.engine)
+
+        invoices = management.select_invoices(
             invoices_id,
             user_id
         )
@@ -94,7 +115,7 @@ def delete_invoices(invoices_id):
         db.close()
 
 
-@invoices_routes.route("/invoices/<int:invioces_id>", methods= ["PATCH"])
+@invoices_routes.route("/invoices/<int:invoices_id>", methods= ["PATCH"])
 @role_required("Administrator")
 def modify_invoices(invoices_id):
 
@@ -135,15 +156,17 @@ def create_invoices():
 
     try:
 
-        manage = InvoicesManagement(db)
+        manage = InvoicesManagement(db.engine)
 
-        result = manage.create_new_invoice(
-            body_request.get("user_id"),
-            body_request.get("fruit_id"),
-            body_request.get("quantity"),
-            body_request.get("price"),
-            body_request.get("invoices_date"),
-            )
+        with db.engine.begin() as conn:
+            result = manage.create_new_invoice(
+                body_request.get("user_id"),
+                body_request.get("fruit_id"),
+                body_request.get("quantity"),
+                body_request.get("price"),
+                body_request.get("invoices_date"),
+                conn
+                )
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500
@@ -160,6 +183,8 @@ def purchase():
     user_id = g.current_user_id 
 
     data = request.get_json() or {}
+
+    db = MakeConectionDb()
 
     try:
 
@@ -184,66 +209,74 @@ def purchase():
                 "message":"Invalid fruit ID or quantity"
             }), 400
 
-        db = MakeConectionDb()
+        fruit_manage = FruitManagement(db.engine)
+        invoices_manage = InvoicesManagement(db.engine)
 
-        fruit_manage = FruitManagement(db)
-        invoices_manage = InvoicesManagement(db)
+        with db.engine.begin() as conn:
 
-        fruit = fruit_manage.select_fruit(fruit_id)
+            fruit = fruit_manage.select_fruit(fruit_id)
 
-        if fruit == "fruit_not_found":
+            if fruit == "fruit_not_found":
+                return jsonify({
+                    "message":"Fruit not found"
+                }), 404
+
+            if isinstance(fruit, str):
+                return jsonify({
+                    "message": fruit
+                }), 500
+
+            if fruit.stock < quantity:
+                return jsonify({
+                    "message":"Insufficient stock"
+                }), 400
+
+            total_price = fruit.price * quantity
+
+            result = invoices_manage.create_new_invoice(
+                user_id,
+                fruit_id,
+                quantity,
+                total_price,
+                date.today(),
+                conn
+            )
+
+            if result is None or isinstance(result, str):
+                return jsonify({
+                    "message": "Error creating invoice",
+                    "details": result
+                }), 500
+
+            stock_result = fruit_manage.modify_fruit(
+                fruit_id,
+                fruit.fruit_name,
+                fruit.price,
+                fruit.delivery_date,
+                fruit.stock - quantity,
+                conn
+            )
+
+            if stock_result != "fruit_modified":
+                return jsonify({
+                    "message": "Error updating fruit stock",
+                    "details": stock_result
+                }), 500
+
             return jsonify({
-                "message":"Fruit not found"
-            }), 404
-
-        if isinstance(fruit, str):
-            return jsonify({
-                "message": fruit
-            }), 500
-
-        if fruit.stock < quantity:
-            return jsonify({
-                "message":"Insufficient stock"
-            }), 400
-
-        total_price = fruit.price * quantity
-
-        result = invoices_manage.create_new_invoice(
-            user_id,
-            fruit_id,
-            quantity,
-            total_price,
-            date.today()
-        )
-
-        if result is None or isinstance(result, str):
-            return jsonify({
-                "message": "Error creating invoice",
-                "details": result
-            }), 500
-
-        stock_result = fruit_manage.modify_fruit(
-            fruit_id,
-            fruit.fruit_name,
-            fruit.price,
-            fruit.delivery_date,
-            fruit.stock - quantity
-        )
-
-        if stock_result != "fruit_modified":
-            return jsonify({
-                "message": "Error updating fruit stock",
-                "details": stock_result
-            }), 500
-
+                "message":"Purchase successful",
+                "invoices_id": result,
+                "fruit": fruit.fruit_name,
+                "quantity": quantity,
+                "total_price": float(total_price),
+                "invoices_date": date.today().isoformat()
+            }), 201
+    except Exception as e:
+        print(f"Purchase error: {e}")
         return jsonify({
-            "message":"Purchase successful",
-            "invoices_id": result,
-            "fruit": fruit.fruit_name,
-            "quantity": quantity,
-            "total_price": float(total_price),
-            "invoices_date": date.today().isoformat()
-        }), 201
-
+            "message":"Purchase failed",
+            "details": str(e)
+        }), 500
+    
     finally:
         db.close()
