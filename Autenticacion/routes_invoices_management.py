@@ -15,21 +15,8 @@ def get_all_invoices():
     db = MakeConectionDb()
 
     try:
-        auth_header = request.headers.get("Authorization")
-
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return jsonify(error = "Invalid Authorization header"), 401
-
-        token = auth_header.split(" ", 1)[1]
-
-        decoded = jwt_manager.decode_token(token, "access")
-
-        if decoded is None:
-            return jsonify(error = "Invalid or expire access token"), 401
-
-
-        user_id = decoded["id"]
-        user_role = decoded["role"]
+        user_id = g.current_user_id
+        user_role = g.current_user_role_
 
         all_invoices = InvoicesManagement(db.engine)
 
@@ -53,40 +40,40 @@ def get_one_specify_invoices(invoices_id):
     db = MakeConectionDb()
 
     try:
-
-        auth_header = request.headers.get("Authorization")
-
-        if not auth_header or not auth_header.startswith("Bearer "):
-            return jsonify(error = "Invalid Authorization header"), 401
-
-        token = auth_header.split(" ", 1)[1]
-
-        decoded = jwt_manager.decode_token(token, "access")
-
-        if decoded is None:
-            return jsonify(error = "Invalid or expire access token"), 401
-
-
-        user_id = decoded["id"]
+        user_id = g.current_user_id
+        user_role = g.current_user_role_
 
         management = InvoicesManagement(db.engine)
 
-        invoices = management.select_invoices(
-            invoices_id,
-            user_id
-        )
+        if user_role == "Administrator":
 
-        if invoices is None:
+            invoices = management.select_invoices(
+                invoices_id
+            )
+
+        else:
+
+            invoices = management.select_invoices(
+                invoices_id,
+                user_id
+            )
+
+        if invoices == "invoices_not_found":
             return jsonify(error= "Invoice not found"), 404
 
-        return jsonify(
-            id=invoices.id,
-            user_id=invoices.user_id,
-            fruit_id=invoices.fruit_id,
-            quantity=invoices.quantity,
-            price=float(invoices.price),
-            invoices_date=str(invoices.invoices_date)
-        ), 200
+        return jsonify({
+            "invoices": [
+                {
+                    "id":invoice["id"],
+                    "user_id":invoice["user_id"],
+                    "fruit_id":invoice["fruit_id"],
+                    "quantity":invoice["quantity"],
+                    "price":float(invoice["price"]),
+                    "invoices_date":str(invoice["invoices_date"])
+                }
+                for invoice in invoices
+            ]
+        }), 200
 
     finally:
         db.close()
@@ -136,7 +123,7 @@ def modify_invoices(invoices_id):
             )
 
         if result == "invoices_not_found":
-            return jsonify(error= result), 500
+            return jsonify(error= result), 404
 
         if isinstance(result, str) and result.startswith("Database_error:"):
             return jsonify(error= result), 500 
