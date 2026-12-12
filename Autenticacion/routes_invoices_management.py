@@ -113,20 +113,22 @@ def modify_invoices(invoices_id):
     try:
         mod_invoices = InvoicesManagement(db)
 
-        result = mod_invoices.modify_invoice(
-            invoices_id,
-            body_request.get("user_id"),
-            body_request.get("fruit_id"),
-            body_request.get("quantity"),
-            body_request.get("price"),
-            body_request.get("invoices_date"),
-            )
+        with db.engine.begin() as conn:
 
-        if result == "invoices_not_found":
-            return jsonify(error= result), 404
+            result = mod_invoices.modify_invoice(
+                invoices_id,
+                body_request.get("user_id"),
+                body_request.get("fruit_id"),
+                body_request.get("quantity"),
+                body_request.get("price"),
+                body_request.get("invoices_date"),
+                )
 
-        if isinstance(result, str) and result.startswith("Database_error:"):
-            return jsonify(error= result), 500 
+            if result == "invoices_not_found":
+                return jsonify(error= result), 404
+
+            if isinstance(result, str) and result.startswith("Database_error:"):
+                return jsonify(error= result), 500 
 
         return jsonify(message= result), 200
 

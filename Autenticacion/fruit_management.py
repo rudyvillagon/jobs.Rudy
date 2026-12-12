@@ -20,16 +20,15 @@ class FruitManagement:
         except Exception as e:
             return f"Database_error: {e}"
 
-    def modify_fruit(self, id_input, fruit_name_input, price_input, delivery_date_input, stock_input):
+    def modify_fruit(self, id_input, fruit_name_input, price_input, delivery_date_input, stock_input, conn):
         try:
             query = update(fruit_table).where(fruit_table.c.id == id_input).values(fruit_name=fruit_name_input, price=price_input, delivery_date=delivery_date_input, stock=stock_input)
-            with self.engine.begin() as conn:
-                result = conn.execute(query)
+            result = conn.execute(query)
 
-                if result.rowcount == 0:
-                    return "fruit_not_found"
+            if result.rowcount == 0:
+                return "fruit_not_found"
 
-                return "fruit_modified"
+            return "fruit_modified"
 
         except Exception as e:
             return f"Database_error: {e}"
