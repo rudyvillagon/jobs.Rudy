@@ -122,6 +122,7 @@ def modify_invoices(invoices_id):
                 body_request.get("quantity"),
                 body_request.get("price"),
                 body_request.get("invoices_date"),
+                conn
                 )
 
             if result == "invoices_not_found":

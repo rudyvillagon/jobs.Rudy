@@ -80,19 +80,22 @@ def modify_fruit(fruit_id):
     try:
         mod_fruit = FruitManagement(db)
 
-        result = mod_fruit.modify_fruit(
-            fruit_id,
-            body_request.get("fruit_name"),
-            body_request.get("price"),
-            body_request.get("delivery_date"),
-            body_request.get("stock")
-            )
+        with db.engine.begin() as conn:
 
-        if result == "fruit_not_found":
-            return jsonify(error= result), 404
+            result = mod_fruit.modify_fruit(
+                fruit_id,
+                body_request.get("fruit_name"),
+                body_request.get("price"),
+                body_request.get("delivery_date"),
+                body_request.get("stock"),
+                conn
+                )
 
-        if isinstance(result, str) and result.startswith("Database_error:"):
-            return jsonify(error= result), 500
+            if result == "fruit_not_found":
+                return jsonify(error= result), 404
+
+            if isinstance(result, str) and result.startswith("Database_error:"):
+                return jsonify(error= result), 500
 
         return jsonify(message = result), 200
 
